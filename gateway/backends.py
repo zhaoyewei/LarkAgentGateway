@@ -9,7 +9,7 @@ import subprocess
 import threading
 from typing import Callable, Dict, List, Optional, Tuple
 
-from config import AppConfig, BackendConfig, DEFAULT_AGY_PROXY
+from gateway.config import AppConfig, BackendConfig
 
 DEFAULT_AGY_MODELS: List[Tuple[str, str]] = [
     ("gemini-4-hydrogen-high", "Gemini 4 Hydrogen (High)"),
@@ -180,7 +180,6 @@ class BaseAgentBackend(ABC):
         self._abort_requested = threading.Event()
         self._cached_models: List[Tuple[str, str]] = list(self._default_models())
 
-        # Migrate or keep pinned/legacy conversation ID for global scope.
         self._ephemeral_sessions: Dict[str, str] = {}
         if config.initial_conversation_id:
             self._ephemeral_sessions["global"] = config.initial_conversation_id.strip()
@@ -300,7 +299,6 @@ class BaseAgentBackend(ABC):
         return env
 
     def _prepare_prompt(self, prompt: str, conversation_id: Optional[str]) -> str:
-        """Apply default_prompt when configured (either once on new session or always)."""
         cleaned = prompt.strip()
         if not self.default_prompt:
             return cleaned
@@ -448,7 +446,7 @@ class BaseAgentBackend(ABC):
         ).start()
 
     def list_conversations(self, limit: int = 10, timeout: int = 5) -> List[Tuple[str, str]]:
-        """List known conversations, defaulting to local alias store."""
+        """List known conversations from local alias store."""
         aliases = self.store.list_aliases(self.name)
         return [(cid, f"{title} ({cid[:8]})") for cid, title in list(aliases.items())[:limit]]
 
@@ -468,11 +466,7 @@ class AntigravityBackend(BaseAgentBackend):
         conversation_id: Optional[str],
         output_format: str = "json",
     ) -> List[str]:
-        cmd = [
-            self.bin,
-            "--output-format",
-            output_format,
-        ]
+        cmd = [self.bin, "--output-format", output_format]
         if self.auto_approve:
             cmd.append("--dangerously-skip-permissions")
         if self.sandbox:
@@ -672,8 +666,6 @@ class ClaudeBackend(BaseAgentBackend):
         ]
 
     def _prepare_prompt(self, prompt: str, conversation_id: Optional[str]) -> str:
-        # Claude Code accepts --append-system-prompt directly when available; if configured
-        # as 'once', only pass via prompt when resuming isn't active or let flag handle it.
         return prompt.strip()
 
     def _execute_turn(
@@ -716,8 +708,7 @@ class ClaudeBackend(BaseAgentBackend):
                 msg = obj.get("message") or {}
                 for block in msg.get("content") or []:
                     if isinstance(block, dict) and block.get("type") == "text" and block.get("text"):
-                        text_val = str(block["text"])
-                        parts.append(text_val)
+                        parts.append(str(block["text"]))
                         if on_delta:
                             on_delta("".join(parts))
             elif obj.get("type") == "result":
@@ -730,9 +721,7 @@ class ClaudeBackend(BaseAgentBackend):
         if returncode != 0 and final_result is None:
             raise AgentBackendError(stderr_text or f"claude exited with code {returncode}")
         output = (final_result if final_result is not None else "".join(parts)).strip()
-        if not session_id:
-            session_id = "claude-default"
-        return output, session_id
+        return output, (session_id or "claude-default")
 
 
 class CodexBackend(BaseAgentBackend):
@@ -782,13 +771,11 @@ class CodexBackend(BaseAgentBackend):
         returncode, stderr_text = self._run_popen_lines(cmd, handle_line)
         if returncode != 0 and not messages:
             raise AgentBackendError(stderr_text or f"codex exited with code {returncode}")
-        if not thread_id:
-            thread_id = "codex-default"
-        return "\n\n".join(messages).strip(), thread_id
+        return "\n\n".join(messages).strip(), (thread_id or "codex-default")
 
 
 class GenericCliBackend(BaseAgentBackend):
-    """Simple fallback adapter for any custom CLI command."""
+    """Fallback adapter for any custom CLI command."""
 
     def _execute_turn(
         self,
@@ -808,7 +795,7 @@ class GenericCliBackend(BaseAgentBackend):
         output = "".join(lines).strip()
         if returncode != 0:
             raise AgentBackendError(stderr_text or output or f"{self.bin} exited with {returncode}")
-        return output, conversation_id or f"{self.name}-default"
+        return output, (conversation_id or f"{self.name}-default")
 
 
 def create_backend(config: BackendConfig, store: SessionStore) -> BaseAgentBackend:
@@ -866,49 +853,5 @@ class BackendManager:
                 name: create_backend(cfg, self.store)
                 for name, cfg in new_config.backends.items()
             }
-            if prev_active in self._backends:
-                self._active_name = prev_active
-            else:
-                self._active_name = new_config.active_backend
+            self._active_name = prev_active if prev_active in self._backends else new_config.active_backend
             return self._backends[self._active_name]
-
-
-# Backward-compatible aliases for callers importing AgySession directly.
-AgySessionError = AgentBackendError
-DEFAULT_MODELS = DEFAULT_AGY_MODELS
-AVAILABLE_MODES = ANTIGRAVITY_MODES
-DEFAULT_AGY_TIMEOUT = 300
-
-
-class AgySession(AntigravityBackend):
-    """Backward-compatible wrapper around AntigravityBackend."""
-
-    def __init__(
-        self,
-        agy_bin: str = "agy",
-        workdir: Optional[str] = None,
-        session_file: Optional[str] = None,
-        initial_conversation_id: Optional[str] = None,
-        http_proxy: Optional[str] = DEFAULT_AGY_PROXY,
-        timeout: int = DEFAULT_AGY_TIMEOUT,
-        model: Optional[str] = None,
-        mode: Optional[str] = None,
-    ) -> None:
-        cfg = BackendConfig(
-            name="antigravity",
-            type="antigravity",
-            bin=agy_bin,
-            workdir=workdir or os.getcwd(),
-            http_proxy=http_proxy,
-            model=model,
-            mode=mode,
-            timeout=timeout,
-            auto_approve=True,
-            session_file=session_file,
-            initial_conversation_id=initial_conversation_id,
-        )
-        super().__init__(cfg, store=SessionStore(None))
-
-    @property
-    def conversation_id(self) -> Optional[str]:
-        return self.get_conversation_id("global")

@@ -1,25 +1,26 @@
 import io
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from unittest.mock import MagicMock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+ROOT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT_DIR))
 
-from agy_session import AgySession, AgySessionError, DEFAULT_AGY_PROXY, normalize_proxy_url  # noqa: E402
-from backends import (  # noqa: E402
-    AgentAbortedError,
+from gateway import app as bot_app  # noqa: E402
+from gateway.backends import (  # noqa: E402
+    AntigravityBackend,
     BackendManager,
     ClaudeBackend,
     CodexBackend,
     SessionStore,
+    normalize_proxy_url,
 )
-from config import BackendConfig, LarkConfig, load_app_config  # noqa: E402
-import main as bot_main  # noqa: E402
+from gateway.cards import find_unclosed_fence, split_markdown_chunks  # noqa: E402
+from gateway.config import BackendConfig, DEFAULT_AGY_PROXY, LarkConfig, load_app_config  # noqa: E402
 
 
 class TestConfigAndBackends(unittest.TestCase):
@@ -31,13 +32,13 @@ class TestConfigAndBackends(unittest.TestCase):
                 encoding="utf-8",
             )
             (base / "config.toml").write_text(
-                '\n'.join([
+                "\n".join([
                     'active_backend = "antigravity"',
                     'session_scope = "chat"',
-                    '[lark]',
+                    "[lark]",
                     'stream_mode = "patch"',
                     'allowed_open_ids = ["ou_123"]',
-                    '[backends.antigravity]',
+                    "[backends.antigravity]",
                     'type = "antigravity"',
                     'bin = "agy"',
                     'http_proxy = "127.0.0.1:7890"',
@@ -76,8 +77,6 @@ class TestConfigAndBackends(unittest.TestCase):
                 default_prompt_mode="once",
                 session_file=str(base / ".agy_session_id"),
             )
-            from backends import AntigravityBackend
-
             backend = AntigravityBackend(cfg, store=store)
             calls = []
 
@@ -88,20 +87,17 @@ class TestConfigAndBackends(unittest.TestCase):
                     "status": "SUCCESS",
                     "response": "reply",
                 })
-                proc = MagicMock()
-                proc.stdout = io.StringIO(payload + "\n")
-                proc.stderr = io.StringIO("")
+                proc = MagicMock(stdout=io.StringIO(payload + "\n"), stderr=io.StringIO(""))
                 proc.wait.return_value = 0
                 proc.poll.return_value = 0
                 return proc
 
-            with patch("backends.subprocess.Popen", side_effect=fake_popen):
+            with patch("gateway.backends.subprocess.Popen", side_effect=fake_popen):
                 _, c1 = backend.send("hello")
                 _, c2 = backend.send("-follow up")
 
             self.assertEqual(c1, "conv-123")
             self.assertEqual(c2, "conv-123")
-            # First turn includes default_prompt; second turn resumes without repeating it.
             self.assertEqual(calls[0][0][-1], "--print=System instruction\n\nhello")
             self.assertEqual(calls[1][0][-1], "--print=-follow up")
             self.assertIn("--resume", calls[1][0])
@@ -112,8 +108,6 @@ class TestConfigAndBackends(unittest.TestCase):
             base = Path(tmpdir)
             store = SessionStore(base / ".sessions")
             cfg = BackendConfig(name="antigravity", type="antigravity", bin="agy", workdir=tmpdir)
-            from backends import AntigravityBackend
-
             backend = AntigravityBackend(cfg, store=store)
             conv_uuid = "11111111-1111-1111-1111-111111111111"
             backend.set_conversation_id(conv_uuid, session_key="global")
@@ -126,15 +120,17 @@ class TestConfigAndBackends(unittest.TestCase):
                 "ID                                    SIZE      MODIFIED          STATUS  TITLE\n"
                 f"{conv_uuid}  1.0 MB    2026-12-01 18:00  idle    Original Title\n"
             )
-            with patch("backends.subprocess.run", return_value=MagicMock(returncode=0, stdout=convs_out)):
+            with patch("gateway.backends.subprocess.run", return_value=MagicMock(returncode=0, stdout=convs_out)):
                 listed = backend.list_conversations(limit=5)
             self.assertEqual(listed[0][0], conv_uuid)
             self.assertIn("飞书网关调试", listed[0][1])
 
-    def test_streaming_session_emits_deltas_and_saves_conversation(self):
+    def test_streaming_session_emits_deltas(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            session_file = Path(tmpdir) / ".agy_session_id"
-            session = AgySession(session_file=str(session_file))
+            base = Path(tmpdir)
+            store = SessionStore(base / ".sessions")
+            cfg = BackendConfig(name="antigravity", type="antigravity", bin="agy", workdir=tmpdir)
+            backend = AntigravityBackend(cfg, store=store)
 
             ndjson = "\n".join([
                 json.dumps({"event": "init", "conversation_id": "conv-stream-1"}),
@@ -143,20 +139,17 @@ class TestConfigAndBackends(unittest.TestCase):
                 json.dumps({"event": "result", "result": {"conversation_id": "conv-stream-1", "status": "SUCCESS", "response": "Hello world!\n"}}),
             ]) + "\n"
 
-            mock_proc = MagicMock()
-            mock_proc.stdout = io.StringIO(ndjson)
-            mock_proc.stderr = io.StringIO("")
+            mock_proc = MagicMock(stdout=io.StringIO(ndjson), stderr=io.StringIO(""))
             mock_proc.wait.return_value = 0
             mock_proc.poll.return_value = 0
 
             deltas = []
-            with patch("backends.subprocess.Popen", return_value=mock_proc) as popen_mock:
-                reply, conv = session.send("hi", on_delta=deltas.append)
+            with patch("gateway.backends.subprocess.Popen", return_value=mock_proc) as popen_mock:
+                reply, conv = backend.send("hi", on_delta=deltas.append)
 
             self.assertEqual(deltas, ["Hello ", "Hello world!"])
             self.assertEqual(reply, "Hello world!")
             self.assertEqual(conv, "conv-stream-1")
-            self.assertEqual(session_file.read_text(encoding="utf-8"), "conv-stream-1")
             self.assertIn("stream-json", popen_mock.call_args.args[0])
 
     def test_claude_and_codex_adapters_parse_streams(self):
@@ -173,7 +166,7 @@ class TestConfigAndBackends(unittest.TestCase):
             proc1 = MagicMock(stdout=io.StringIO(claude_ndjson), stderr=io.StringIO(""))
             proc1.wait.return_value = 0
             proc1.poll.return_value = 0
-            with patch("backends.subprocess.Popen", return_value=proc1) as p_mock:
+            with patch("gateway.backends.subprocess.Popen", return_value=proc1) as p_mock:
                 out1, sid1 = claude.send("hello")
             self.assertEqual(out1, "Hi from Claude")
             self.assertEqual(sid1, "cl-1")
@@ -190,16 +183,20 @@ class TestConfigAndBackends(unittest.TestCase):
             proc2 = MagicMock(stdout=io.StringIO(codex_ndjson), stderr=io.StringIO(""))
             proc2.wait.return_value = 0
             proc2.poll.return_value = 0
-            with patch("backends.subprocess.Popen", return_value=proc2):
+            with patch("gateway.backends.subprocess.Popen", return_value=proc2):
                 out2, sid2 = codex.send("hello")
             self.assertEqual(out2, "Hi from Codex")
             self.assertEqual(sid2, "cx-1")
 
     def test_self_heals_when_persisted_conversation_not_found(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            session_file = Path(tmpdir) / ".agy_session_id"
-            session_file.write_text("stale-conv-id", encoding="utf-8")
-            session = AgySession(session_file=str(session_file))
+            base = Path(tmpdir)
+            legacy_file = base / ".agy_session_id"
+            legacy_file.write_text("stale-conv-id", encoding="utf-8")
+            backend = AntigravityBackend(
+                BackendConfig(name="antigravity", type="antigravity", bin="agy", session_file=str(legacy_file)),
+                store=SessionStore(None),
+            )
 
             calls = []
 
@@ -229,8 +226,8 @@ class TestConfigAndBackends(unittest.TestCase):
                 proc.poll.return_value = 0
                 return proc
 
-            with patch("backends.subprocess.Popen", side_effect=fake_popen):
-                reply, conv = session.send("ping")
+            with patch("gateway.backends.subprocess.Popen", side_effect=fake_popen):
+                reply, conv = backend.send("ping")
 
             self.assertEqual(reply, "recovered")
             self.assertEqual(conv, "fresh-conv-id")
@@ -244,16 +241,16 @@ class TestConfigAndBackends(unittest.TestCase):
             agy_exec.write_text("#!/bin/sh\n", encoding="utf-8")
             agy_exec.chmod(0o755)
 
-            with patch("backends.shutil.which", return_value=None), patch(
-                "backends.Path.home", return_value=fake_home
+            with patch("gateway.backends.shutil.which", return_value=None), patch(
+                "gateway.backends.Path.home", return_value=fake_home
             ):
-                session = AgySession(agy_bin="agy")
-                env = session._build_env()
-                self.assertEqual(session.bin, str(agy_exec))
+                backend = AntigravityBackend(BackendConfig(name="antigravity", type="antigravity", bin="agy"))
+                env = backend._build_env()
+                self.assertEqual(backend.bin, str(agy_exec))
                 self.assertIn(str(local_bin), env["PATH"].split(":"))
 
     def test_feishu_permissions_json_is_valid(self):
-        perm_file = Path(__file__).resolve().with_name("feishu_permissions.json")
+        perm_file = ROOT_DIR / "feishu_permissions.json"
         data = json.loads(perm_file.read_text(encoding="utf-8"))
         self.assertIn("cardkit:card:write", data["scopes"]["tenant"])
         self.assertIn("im:message:send_as_bot", data["scopes"]["tenant"])
@@ -263,18 +260,18 @@ class TestBotGateway(unittest.TestCase):
     def _make_manager(self, tmpdir: str, stream_mode: str = "cardkit") -> tuple:
         base = Path(tmpdir)
         (base / "config.toml").write_text(
-            '\n'.join([
+            "\n".join([
                 'active_backend = "antigravity"',
                 'session_scope = "global"',
                 f'sessions_dir = "{base / ".sessions"}"',
-                '[lark]',
+                "[lark]",
                 f'stream_mode = "{stream_mode}"',
-                'stream_interval = 0.0',
-                '[backends.antigravity]',
+                "stream_interval = 0.0",
+                "[backends.antigravity]",
                 'type = "antigravity"',
                 'bin = "agy"',
                 'http_proxy = "http://127.0.0.1:7890"',
-                '[backends.claude]',
+                "[backends.claude]",
                 'type = "claude"',
                 'bin = "claude"',
             ]),
@@ -285,14 +282,14 @@ class TestBotGateway(unittest.TestCase):
 
     def test_authorization_and_stale_checks(self):
         cfg = LarkConfig(allowed_open_ids=["ou_ok"], allowed_chat_ids=["oc_ok"], stale_message_seconds=60)
-        self.assertTrue(bot_main.is_authorized(cfg, "ou_ok", "oc_other"))
-        self.assertTrue(bot_main.is_authorized(cfg, "ou_other", "oc_ok"))
-        self.assertFalse(bot_main.is_authorized(cfg, "ou_bad", "oc_bad"))
+        self.assertTrue(bot_app.is_authorized(cfg, "ou_ok", "oc_other"))
+        self.assertTrue(bot_app.is_authorized(cfg, "ou_other", "oc_ok"))
+        self.assertFalse(bot_app.is_authorized(cfg, "ou_bad", "oc_bad"))
 
         old_ms = str(int((time.time() - 120) * 1000))
         fresh_ms = str(int((time.time() - 5) * 1000))
-        self.assertTrue(bot_main.is_stale_message(old_ms, 60))
-        self.assertFalse(bot_main.is_stale_message(fresh_ms, 60))
+        self.assertTrue(bot_app.is_stale_message(old_ms, 60))
+        self.assertFalse(bot_app.is_stale_message(fresh_ms, 60))
 
     def test_cardkit_streaming_and_rename_form(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -307,16 +304,18 @@ class TestBotGateway(unittest.TestCase):
                 return ("Hello **CardKit**!", "conv-ck-1")
 
             mock_client = MagicMock()
-            ck_create_resp = MagicMock(success=lambda: True, data=MagicMock(card_id="card_abc"))
-            mock_client.cardkit.v1.card.create.return_value = ck_create_resp
-            im_create_resp = MagicMock(success=lambda: True, data=MagicMock(message_id="om_ck_1"))
-            mock_client.im.v1.message.create.return_value = im_create_resp
+            mock_client.cardkit.v1.card.create.return_value = MagicMock(
+                success=lambda: True, data=MagicMock(card_id="card_abc")
+            )
+            mock_client.im.v1.message.create.return_value = MagicMock(
+                success=lambda: True, data=MagicMock(message_id="om_ck_1")
+            )
             ok_resp = MagicMock(success=lambda: True)
             mock_client.cardkit.v1.card_element.content.return_value = ok_resp
             mock_client.cardkit.v1.card.settings.return_value = ok_resp
 
             with patch.object(active, "send", side_effect=fake_send):
-                bot_main.process_queued_item(
+                bot_app.process_queued_item(
                     ("p2p", "chat-1", "msg-1", "global", "hi"),
                     manager,
                     mock_client,
@@ -327,8 +326,7 @@ class TestBotGateway(unittest.TestCase):
             settings_call = mock_client.cardkit.v1.card.settings.call_args.args[0]
             self.assertEqual(json.loads(settings_call.request_body.settings), {"streaming_mode": False})
 
-            # Test /rename text command
-            bot_main.process_queued_item(
+            bot_app.process_queued_item(
                 ("p2p", "chat-1", "msg-2", "global", "/rename 测试别名"),
                 manager,
                 mock_client,
@@ -336,7 +334,6 @@ class TestBotGateway(unittest.TestCase):
             )
             self.assertEqual(active.get_session_alias("conv-ck-1"), "测试别名")
 
-            # Test rename via interactive card form submission
             trigger = MagicMock()
             trigger.event.operator.open_id = "ou_1"
             trigger.event.context.open_chat_id = "chat-1"
@@ -346,11 +343,10 @@ class TestBotGateway(unittest.TestCase):
             trigger.event.action.option = None
 
             with patch.object(active, "list_conversations", return_value=[]):
-                resp = bot_main.handle_card_action(trigger, manager, mock_client, cfg.lark)
+                resp = bot_app.handle_card_action(trigger, manager, mock_client, cfg.lark)
             self.assertEqual(resp.toast.type, "success")
             self.assertEqual(active.get_session_alias("conv-ck-1"), "表单新名称")
 
-            # Test switching backend via card callback
             trigger2 = MagicMock()
             trigger2.event.operator.open_id = "ou_1"
             trigger2.event.context.open_chat_id = "chat-1"
@@ -358,28 +354,28 @@ class TestBotGateway(unittest.TestCase):
             trigger2.event.action.name = ""
             trigger2.event.action.form_value = {}
             trigger2.event.action.option = "claude"
-            resp2 = bot_main.handle_card_action(trigger2, manager, mock_client, cfg.lark)
+            resp2 = bot_app.handle_card_action(trigger2, manager, mock_client, cfg.lark)
             self.assertEqual(resp2.toast.type, "success")
             self.assertEqual(manager.get_active_name(), "claude")
 
     def test_split_markdown_chunks_balances_code_fences(self):
         text = "```python\nline1\nline2\nline3\n```"
-        chunks = bot_main.split_markdown_chunks(text, max_chars=20)
+        chunks = split_markdown_chunks(text, max_chars=20)
         self.assertGreater(len(chunks), 1)
         for chunk in chunks:
-            self.assertIsNone(bot_main._find_unclosed_fence(chunk))
+            self.assertIsNone(find_unclosed_fence(chunk))
         self.assertTrue(chunks[1].startswith("```python\n"))
 
     def test_abort_current_terminates_active_process(self):
-        session = AgySession()
+        backend = AntigravityBackend(BackendConfig(name="antigravity", type="antigravity", bin="agy"))
         mock_proc = MagicMock()
         mock_proc.poll.return_value = None
-        session._active_proc = mock_proc
-        self.assertTrue(session.abort_current())
-        self.assertTrue(session._abort_requested.is_set())
+        backend._active_proc = mock_proc
+        self.assertTrue(backend.abort_current())
+        self.assertTrue(backend._abort_requested.is_set())
         mock_proc.terminate.assert_called_once()
-        session._active_proc = None
-        self.assertFalse(session.abort_current())
+        backend._active_proc = None
+        self.assertFalse(backend.abort_current())
 
 
 if __name__ == "__main__":

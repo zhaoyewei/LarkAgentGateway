@@ -4,6 +4,7 @@ from pathlib import Path
 import tomllib
 from typing import Any, Dict, List, Optional
 
+DEFAULT_BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_AGY_PROXY = "http://127.0.0.1:7890"
 DEFAULT_TIMEOUT = 300
 DEFAULT_CARDKIT_STREAM_INTERVAL = 0.25
@@ -213,7 +214,7 @@ def load_app_config(
     dotenv_path: Optional[Path] = None,
 ) -> AppConfig:
     """Load .env, TOML config file, and environment variable overrides into AppConfig."""
-    resolved_base = (base_dir or Path(__file__).resolve().parent).resolve()
+    resolved_base = (base_dir or DEFAULT_BASE_DIR).resolve()
     load_dotenv_file(dotenv_path or (resolved_base / ".env"))
 
     cfg_path = _resolve_config_path(resolved_base, explicit_path=config_path)
@@ -276,7 +277,6 @@ def load_app_config(
     if not backends:
         backends = _default_backends(resolved_base)
 
-    # Apply legacy AGY_* env overrides onto the antigravity backend for backward compatibility.
     if "antigravity" in backends:
         agy_cfg = backends["antigravity"]
         if os.getenv("AGY_BIN"):
