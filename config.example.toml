@@ -1,0 +1,89 @@
+# ==============================================================================
+# Lark Agent Gateway 配置文件示例 / Configuration Example
+# 复制本文件为 config.toml 并按需修改（config.toml 已被 .gitignore 忽略）
+# ==============================================================================
+
+# 默认激活的工具后端名称（对应下方 [backends.<name>]）
+active_backend = "antigravity"
+
+# 会话隔离作用域:
+# - "global": 所有消息共用同一个全局会话（默认）
+# - "chat":   按飞书群聊/单聊 chat_id 隔离会话
+# - "user":   按发送者 open_id 隔离会话
+session_scope = "global"
+
+# 本地会话索引与重命名别名存储目录
+sessions_dir = ".sessions"
+
+
+[lark]
+# 回复格式: "markdown"（飞书卡片渲染）或 "text"（纯文本）
+reply_format = "markdown"
+
+# 流式输出模式:
+# - "cardkit": 使用 CardKit 原生流式打字机卡片（需 cardkit:card:write 权限，失败自动降级 patch）
+# - "patch":   使用 im.v1.message.patch 节流刷新卡片（无需 CardKit 权限）
+# - "off":     关闭流式输出，等待完整结果后再发送
+stream_mode = "cardkit"
+
+# 流式刷新最小节流间隔（秒）
+stream_interval = 0.25
+
+# 单条卡片最大字符数（超出后自动分段补发并保持代码块闭合）
+max_reply_chars = 4000
+
+# 忽略超过 N 秒的启动前历史积压消息（0 表示不限制）
+stale_message_seconds = 180
+
+# 安全访问控制白名单（强烈建议开源部署时配置，留空表示允许所有能访问机器人的用户）
+# allowed_open_ids = ["ou_xxxxxxxxxxxxxxxx"]
+# allowed_chat_ids = ["oc_xxxxxxxxxxxxxxxx"]
+
+
+# ------------------------------------------------------------------------------
+# 后端工具配置 / Agent Backends
+# ------------------------------------------------------------------------------
+
+[backends.antigravity]
+type = "antigravity"
+bin = "agy"
+# workdir = "/path/to/your/workspace"
+http_proxy = "http://127.0.0.1:7890"
+# model = "gemini-4-hydrogen-high"
+# mode = "auto"
+# 新会话首轮注入的默认提示词（default_prompt_mode: "once" 仅首轮 / "always" 每轮前置）
+default_prompt = "请使用简洁清晰的中文和 Markdown 格式回复。"
+default_prompt_mode = "once"
+timeout = 300
+# 注意：auto_approve = true 会传递 --dangerously-skip-permissions 自动批准工具调用，请结合白名单使用
+auto_approve = true
+sandbox = false
+extra_args = []
+session_file = ".agy_session_id"
+
+
+[backends.codex]
+type = "codex"
+bin = "codex"
+# workdir = "/path/to/your/workspace"
+# http_proxy = "http://127.0.0.1:7890"
+# model = "gpt-5"
+default_prompt = "请使用简洁清晰的中文和 Markdown 格式回复。"
+default_prompt_mode = "once"
+timeout = 300
+auto_approve = true
+extra_args = []
+
+
+[backends.claude]
+type = "claude"
+bin = "claude"
+# workdir = "/path/to/your/workspace"
+# http_proxy = "http://127.0.0.1:7890"
+# model = "sonnet"
+# mode = "acceptEdits"
+default_prompt = "请使用简洁清晰的中文和 Markdown 格式回复。"
+default_prompt_mode = "once"
+timeout = 300
+auto_approve = true
+extra_args = []

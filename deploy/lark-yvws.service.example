@@ -1,0 +1,18 @@
+# 复制到 /etc/systemd/system/lark-yvws.service 并替换 <your_linux_user> 和 <repo_dir>
+[Unit]
+Description=Feishu Lark Agent Gateway Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=<your_linux_user>
+WorkingDirectory=<repo_dir>
+Environment="PATH=/home/<your_linux_user>/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+EnvironmentFile=<repo_dir>/.env
+ExecStart=/usr/bin/python3 <repo_dir>/main.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

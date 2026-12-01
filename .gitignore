@@ -1,0 +1,10 @@
+.env
+.env*.local
+config.toml
+.agy_session_id
+.sessions/
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+.idea/*
