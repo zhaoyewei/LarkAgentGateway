@@ -32,7 +32,9 @@ lark-yvws/
 ├── config.example.toml         # 网关与多后端工具配置模板（复制为 config.toml 使用）
 ├── feishu_permissions.json     # 飞书开发者后台「批量导入权限」JSON 清单
 ├── deploy/
-│   └── lark-yvws.service.example  # Linux systemd 常驻服务模板
+│   ├── README.md                  # systemd 一键部署说明
+│   ├── install-service.sh         # 自动探测路径/Python/环境文件并安装 systemd 服务
+│   └── lark-yvws.service.example  # systemd 服务文件参考模板
 ├── requirements.txt            # Python 依赖（lark-oapi）
 ├── bootstrap.sh / bootstrap.bat
 └── .sessions/                  # 运行时自动生成：sessions.json（会话映射）与 aliases.json（重命名别名）
@@ -194,15 +196,27 @@ auto_approve = true
 
 > 说明：当前代码已内置 `antigravity`、`claude`、`codex` 与通用 CLI 适配器；其中 `claude` 与 `codex` 需本机安装对应 CLI 后方可执行。
 
-### 5. Linux `systemd` 常驻部署
+### 5. Linux `systemd` 常驻部署（一键安装）
 
-参考 [`deploy/lark-yvws.service.example`](deploy/lark-yvws.service.example) 创建 `/etc/systemd/system/lark-yvws.service` 后启动：
+无需手动编辑 `.service` 文件中的路径和用户名，直接运行安装脚本即可自动探测仓库路径、Python 环境与 `.env`：
 
 ```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now lark-yvws.service
-sudo systemctl status lark-yvws.service
+# 1. 可先预览生成的 service 文件内容
+./deploy/install-service.sh --dry-run
+
+# 2. 一键安装、启用开机自启并立即启动
+./deploy/install-service.sh
 ```
+
+常用运维命令：
+
+```bash
+sudo systemctl status lark-yvws.service   # 查看状态
+journalctl -u lark-yvws.service -f         # 查看实时日志
+./deploy/install-service.sh --uninstall    # 卸载服务
+```
+
+详情可查看 [`deploy/README.md`](deploy/README.md)。
 
 ---
 

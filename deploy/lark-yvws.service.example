@@ -1,16 +1,17 @@
-# 复制到 /etc/systemd/system/lark-yvws.service 并替换 <your_linux_user> 和 <repo_dir>
+# 推荐使用 ./deploy/install-service.sh 自动生成并安装，无需手动替换占位符。
+# 如需手工部署，可将以下模板中的 <user>、<repo_dir>、<python3_path> 替换后写入 /etc/systemd/system/lark-yvws.service
 [Unit]
-Description=Feishu Lark Agent Gateway Bot
+Description=Feishu Lark Agent Gateway (lark-yvws)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=<your_linux_user>
+User=<user>
 WorkingDirectory=<repo_dir>
-Environment="PATH=/home/<your_linux_user>/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+Environment="PATH=/home/<user>/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 EnvironmentFile=<repo_dir>/.env
-ExecStart=/usr/bin/python3 <repo_dir>/main.py
+ExecStart=<python3_path> <repo_dir>/main.py
 Restart=always
 RestartSec=5
 
