@@ -1,7 +1,7 @@
 # 推荐使用 ./deploy/install-service.sh 自动生成并安装，无需手动替换占位符。
-# 如需手工部署，可将以下模板中的 <user>、<repo_dir>、<python3_path> 替换后写入 /etc/systemd/system/lark-yvws.service
+# 如需手工部署，可将以下模板中的 <user>、<repo_dir>、<python3_path> 替换后写入 /etc/systemd/system/lark-agent-gateway.service
 [Unit]
-Description=Feishu Lark Agent Gateway (lark-yvws)
+Description=Feishu Lark Agent Gateway (lark-agent-gateway)
 After=network-online.target
 Wants=network-online.target
 

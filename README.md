@@ -22,7 +22,7 @@
 ### 1. 目录结构
 
 ```text
-lark-yvws/
+LarkAgentGateway/
 ├── main.py                     # 飞书长连接网关、消息去重/队列、CardKit/Patch 流式渲染与卡片回调
 ├── backends.py                 # 统一 Agent 后端抽象、各 CLI 适配器、进程中止与 SessionStore 持久化
 ├── config.py                   # .env 与 config.toml（Python 标准库 tomllib）配置加载与覆盖合并
@@ -32,9 +32,9 @@ lark-yvws/
 ├── config.example.toml         # 网关与多后端工具配置模板（复制为 config.toml 使用）
 ├── feishu_permissions.json     # 飞书开发者后台「批量导入权限」JSON 清单
 ├── deploy/
-│   ├── README.md                  # systemd 一键部署说明
-│   ├── install-service.sh         # 自动探测路径/Python/环境文件并安装 systemd 服务
-│   └── lark-yvws.service.example  # systemd 服务文件参考模板
+│   ├── README.md                        # systemd 一键部署说明
+│   ├── install-service.sh               # 自动探测路径/Python/环境文件并安装 systemd 服务
+│   └── lark-agent-gateway.service.example  # systemd 服务文件参考模板
 ├── requirements.txt            # Python 依赖（lark-oapi）
 ├── bootstrap.sh / bootstrap.bat
 └── .sessions/                  # 运行时自动生成：sessions.json（会话映射）与 aliases.json（重命名别名）
@@ -211,9 +211,9 @@ auto_approve = true
 常用运维命令：
 
 ```bash
-sudo systemctl status lark-yvws.service   # 查看状态
-journalctl -u lark-yvws.service -f         # 查看实时日志
-./deploy/install-service.sh --uninstall    # 卸载服务
+sudo systemctl status lark-agent-gateway.service   # 查看状态
+journalctl -u lark-agent-gateway.service -f         # 查看实时日志
+./deploy/install-service.sh --uninstall             # 卸载服务
 ```
 
 详情可查看 [`deploy/README.md`](deploy/README.md)。

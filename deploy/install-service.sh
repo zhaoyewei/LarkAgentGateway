@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-SERVICE_NAME="lark-yvws"
+SERVICE_NAME="lark-agent-gateway"
 RUN_USER="${SUDO_USER:-$(id -un)}"
 DRY_RUN=false
 UNINSTALL=false
@@ -15,13 +15,13 @@ usage() {
   cat <<'EOF'
 用法: ./deploy/install-service.sh [选项]
 
-自动检测仓库路径、Python 解释器与环境文件，并安装/重启 systemd 服务（无需手动改路径）。
+自动检测仓库路径、Python 解释器与 .env 文件，并安装/重启 systemd 服务（无需手动改路径）。
 
 选项:
-  --name <服务名>       systemd 服务名称（默认: lark-yvws）
+  --name <服务名>       systemd 服务名称（默认: lark-agent-gateway）
   --user <用户名>       运行服务的 Linux 用户（默认: 当前用户）
   --python <路径>       指定 Python3 可执行文件路径（默认自动检测）
-  --env-file <路径>     指定环境变量文件（默认优先使用 ./.env，其次 ~/.config/lark-yvws）
+  --env-file <路径>     指定环境变量文件（默认: ./.env）
   --dry-run             仅打印生成的 service 文件内容，不实际安装
   --uninstall           停止并卸载对应的 systemd 服务
   -h, --help            显示帮助信息
@@ -119,10 +119,8 @@ if [[ -n "$CUSTOM_ENV_FILE" ]]; then
   ENV_FILE="$CUSTOM_ENV_FILE"
 elif [[ -f "$APP_DIR/.env" ]]; then
   ENV_FILE="$APP_DIR/.env"
-elif [[ -f "$RUN_HOME/.config/lark-yvws" ]]; then
-  ENV_FILE="$RUN_HOME/.config/lark-yvws"
 else
-  echo "错误：未找到 $APP_DIR/.env（或 $RUN_HOME/.config/lark-yvws）。" >&2
+  echo "错误：未找到 $APP_DIR/.env。" >&2
   echo "请先执行：cp $APP_DIR/.env.example $APP_DIR/.env 并填入 APP_ID 和 APP_SECRET。" >&2
   exit 1
 fi
